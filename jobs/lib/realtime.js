@@ -55,7 +55,12 @@ async function login(page, s = loadSecrets()) {
   // The vendor flip-flops between the OLD portal (Default.aspx + a[href="#corporate"] →
   // Welcome.aspx) and the V26 portal (ErpLogin.aspx + a "Corporate ID" nav-tab → Home.aspx).
   // Both use the same TextBox1/2/3 + Button1. Detect whichever is live so we survive the flips.
-  await page.goto(SITE_URL, { waitUntil: 'domcontentloaded' });   // SITE_URL = Default.aspx
+  // 08-12-2026: portal intermittently takes >30 s to answer (GitHub runner + Oracle both hit it
+  // 06-08 Dec) → every job died here. Retry the first page load 3 x 60 s before giving up.
+  for (let i = 1; ; i++) {
+    try { await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }); break; }   // SITE_URL = Default.aspx
+    catch (e) { if (i >= 3) throw e; console.log(`portal slow (try ${i}/3): ${e.message.split('\n')[0]}`); await page.waitForTimeout(15000); }
+  }
   await page.waitForTimeout(1000);
   if (await page.locator('a[href="#corporate"]').count().catch(() => 0)) {
     await page.click('a[href="#corporate"]').catch(() => {});      // OLD portal
