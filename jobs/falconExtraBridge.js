@@ -54,6 +54,24 @@ function parseXload(detail) {
   return { chip: p[0], men, name, hours: hoursOf(work), full: work === 'Full din', note: p.slice(i + 2).join(' · ') };
 }
 
+// Owner 08-12-2026: Sandeep pays outside (chowk) labour under the Labour chip "Dihadi" ("Dihadi · 1 aadmi · चौक से"),
+// which has no name and no Kitna kaam, so parseXload skipped every one of them and they never reached Attendance.
+// Read them as "Chowk labour"; hours from the money (Rs 70/h, Full din = Rs 700 a man). Only lines dated from
+// DIHADI_FROM: everything before it was reconciled by hand on 08-12 (Anshul ji's "Xyz" rows + falconRef rows).
+const DIHADI_FROM = '2026-12-09';
+function parseDihadi(e) {
+  const p = String(e.detail || '').split(' · ');
+  if (p[0] !== 'Dihadi' || !(e.date >= DIHADI_FROM)) return null;
+  let i = 1, men = 1;
+  const m = /^(\d+) aadmi$/.exec(p[i] || '');
+  if (m) { men = Number(m[1]); i++; }
+  if (!(men >= 1 && men <= 20)) return null;
+  const each = Number(e.amount) / men;
+  const hours = Math.round(each / 70);
+  if (!(hours >= 4 && hours <= 16)) return null;   // under 4 h of money (e.g. Rs 100 khana) is not a work day — left for a human
+  return { chip: 'Dihadi', men, name: 'Chowk labour', hours, full: each === 700, note: p.slice(i).join(' · ') };
+}
+
 // same owner rule as web/src/lib/data.js attributeAdvanceMk + lock guard
 function mkFor(emp, ymd) {
   const dm = ymd.slice(0, 7); const [y, m] = dm.split('-').map(Number);
@@ -71,6 +89,7 @@ function entryFor(e, x, byName) {
     id: 'adv-x-falcon-' + e.id, date: e.date, mode: 'cash', amount, paidBy: e.by, falconId: e.id,
     remark: `Extra loaders: ${x.men > 1 ? x.men + ' × ' : ''}${x.name} ${work} (Falcon · ${byName})${x.note ? ' · ' + x.note : ''}`,
     extra: { rows, hours: x.hours * x.men, earned: amount },
+    ...(x.chip === 'Dihadi' ? { dihadi: true } : {}),
   };
 }
 const same = (a, b) => a.date === b.date && a.amount === b.amount && a.remark === b.remark && JSON.stringify(a.extra) === JSON.stringify(b.extra);
@@ -89,7 +108,7 @@ async function run({ dry = false, target = ABC, entriesOverride = null } = {}) {
     // same gate as the advance bridge: a worker's line reaches Attendance only after the owner / Anshul ji's OK (staff lines
     // are OK at save). An OK'd line can then be changed by the owner only (Falcon rules), so a later update is his edit.
     if (e.approval !== 'ok') continue;
-    const x = parseXload(e.detail);
+    const x = parseXload(e.detail) || parseDihadi(e);
     if (!x || !(Number(e.amount) > 0)) continue;
     if (fixed.has(norm(x.name).split(' ')[0])) { fixedSkipped.push(`${e.date} ${x.name} ₹${e.amount}`); continue; }   // fixed crew → his Clear hisab
     want.set(e.id, entryFor(e, x, nameOf[e.by] || e.byName || e.by));
@@ -110,8 +129,11 @@ async function run({ dry = false, target = ABC, entriesOverride = null } = {}) {
       if (lk) { out.locked.push(`${a.date} ${a.remark} (month ${lk[0]} locked)`); continue; }
       const old = auto.get(fid);
       if (old) { if (!same(old, a)) { advs = advs.map((x) => (x.id === old.id ? a : x)); out.updated++; changed = true; } continue; }
+      // Dihadi lines carry no real name ("Chowk labour"), while Anshul ji types the same day by hand as "Xyz" —
+      // so for them a hand row on the same date with the same money is the same day (08-12-2026).
+      const isDihadi = a.dihadi === true;
       const dup = hand.find((h) => h.date === a.date && Number(h.amount) === a.amount
-        && (h.extra.rows || []).some((r) => norm(r.name) === norm(a.extra.rows[0].name)));
+        && (isDihadi || (h.extra.rows || []).some((r) => norm(r.name) === norm(a.extra.rows[0].name))));
       if (dup) { out.skippedHand++; continue; }
       advs.push(a); out.added++; changed = true;
     }

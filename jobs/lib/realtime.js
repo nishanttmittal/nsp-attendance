@@ -161,11 +161,21 @@ async function setField(page, sel, value) {
 }
 
 // Reprocess a date range for all employees (recomputes attendance). Works on EITHER portal.
+// 2026-12-08: routed portal (~04-12) — /Attendance/Process has the V26 ids (#txtdate, #txtdateto, #cmdShowReport).
+// Tried FIRST; the .aspx pages stay as fallbacks in case the vendor flips back.
+async function openFirst(page, urls, probe) {
+  for (const u of urls) {
+    await page.goto(u, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await page.waitForTimeout(1500);
+    for (const p of probe) if (await page.locator(p).count().catch(() => 0)) return p;
+  }
+  return null;
+}
 async function reprocessRange(page, fromDdmmyyyy, toDdmmyyyy) {
-  await page.goto('https://onlinerealsoft.com/ManualProcess.aspx', { waitUntil: 'domcontentloaded' });   // OLD portal
-  await page.waitForTimeout(1300);
-  const isOld = await page.locator('#MainContent_txtdate').count().catch(() => 0);
-  if (!isOld) { await page.goto('https://onlinerealsoft.com/ERP_ManualProcess.aspx', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500); }
+  const hit = await openFirst(page, ['https://onlinerealsoft.com/Attendance/Process', 'https://onlinerealsoft.com/ManualProcess.aspx', 'https://onlinerealsoft.com/ERP_ManualProcess.aspx'],
+    ['#MainContent_txtdate', '#txtdate']);
+  if (!hit) throw new Error('reprocessRange: no process page rendered a date box (portal changed again?)');
+  const isOld = hit === '#MainContent_txtdate';
   const dFrom = isOld ? '#MainContent_txtdate' : '#txtdate';
   const dTo = isOld ? '#MainContent_txttodate' : '#txtdateto';
   const btn = isOld ? '#MainContent_cmdShowReport' : '#cmdShowReport';   // "Process Data"
@@ -180,17 +190,17 @@ const reprocessDay = (page, ddmmyyyy) => reprocessRange(page, ddmmyyyy, ddmmyyyy
 // kind: 'summary' (Monthly Summary In Excel) | 'inout' (In_OUT IN .Excel Format).
 // Detects which portal is live, sets the dates, clicks the right control, returns the Download.
 async function downloadMonthly(page, fromDdmmyyyy, toDdmmyyyy, kind = 'summary') {
-  await page.goto('https://onlinerealsoft.com/NewMonthly.aspx', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1300);
-  const isOld = await page.locator('#MainContent_txtdate').count().catch(() => 0);
+  // 2026-12-08: routed portal — /Attendance/Monthly carries the V26 ids (#txtdate, #LinkButton22 ...). Tried first.
+  const hit = await openFirst(page, ['https://onlinerealsoft.com/Attendance/Monthly', 'https://onlinerealsoft.com/NewMonthly.aspx', 'https://onlinerealsoft.com/ERP_NewMonthly.aspx'],
+    ['#MainContent_txtdate', '#txtdate']);
+  if (!hit) throw new Error('downloadMonthly: no monthly report page rendered a date box (portal changed again?)');
+  const isOld = hit === '#MainContent_txtdate';
   let dFrom, dTo, btn;
   if (isOld) {                                   // OLD portal
     if (await page.locator('#MainContent_chknewwindow').isChecked().catch(() => false)) await page.uncheck('#MainContent_chknewwindow').catch(() => {});
     dFrom = '#MainContent_txtdate'; dTo = '#MainContent_txttodate';
     btn = kind === 'inout' ? '#MainContent_Button15' : '#MainContent_Button10';
-  } else {                                       // V26 portal
-    await page.goto('https://onlinerealsoft.com/ERP_NewMonthly.aspx', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1500);
+  } else {                                       // V26 / routed portal (same ids)
     dFrom = '#txtdate'; dTo = '#txtdateto';
     btn = kind === 'inout' ? '#LinkButton22' : '#LinkButton21';
   }
@@ -209,33 +219,55 @@ async function downloadMonthly(page, fromDdmmyyyy, toDdmmyyyy, kind = 'summary')
 // ⚠ RowId is NOT numeric on V26 — it is a URL-encoded base64 token (e.g. "Mg%3d%3d", "Mzcy").
 // The old `/RowId=(\d+)/` regex silently matched nothing there, so every V26 lookup looked like
 // "worker not found". Match the raw token instead and hand it back untouched.
+// 2026-12-08: the vendor moved to a routed portal (~04-12) — the .aspx lists show "Not yet available".
+// New list = /Employees, edit = /Employees/Edit/<n> (numeric id), SAME form field ids (Txtempname,
+// cbodeptname, CboGender, cmdsave ...) with no prefix. Listed FIRST because it is the live one; the
+// two .aspx entries stay as fallbacks in case the vendor flips back.
 const EMPLOYEE_LISTS = [
-  { list: 'https://onlinerealsoft.com/EmployeeList.aspx',     edit: 'https://onlinerealsoft.com/Employee.aspx?RowId=',     portal: 'old' },
-  { list: 'https://onlinerealsoft.com/ERP_EmployeeList.aspx', edit: 'https://onlinerealsoft.com/ERP_Employee.aspx?RowId=', portal: 'v26' },
+  { list: 'https://onlinerealsoft.com/Employees', edit: 'https://onlinerealsoft.com/Employees/Edit/', portal: 'v27',
+    link: 'a[href*="/Employees/Edit/"]', rx: /\/Employees\/Edit\/([^/?#&"'\s]+)/, showAll: true },
+  { list: 'https://onlinerealsoft.com/EmployeeList.aspx',     edit: 'https://onlinerealsoft.com/Employee.aspx?RowId=',     portal: 'old',
+    link: 'a[href*="Employee.aspx?RowId="]', rx: /RowId=([^&"'\s]+)/ },
+  { list: 'https://onlinerealsoft.com/ERP_EmployeeList.aspx', edit: 'https://onlinerealsoft.com/ERP_Employee.aspx?RowId=', portal: 'v26',
+    link: 'a[href*="Employee.aspx?RowId="]', rx: /RowId=([^&"'\s]+)/ },
 ];
 
 async function findEmployeeEdit(page, card) {
   const tried = [];
   for (const p of EMPLOYEE_LISTS) {
     await page.goto(p.list, { waitUntil: 'networkidle', timeout: 120000 }).catch(() => {});
-    await page.locator('a[href*="Employee.aspx?RowId="]').first()
+    await page.locator(p.link).first()
       .waitFor({ state: 'attached', timeout: 20000 }).catch(() => {});
-    const listed = await page.locator('a[href*="Employee.aspx?RowId="]').count();
+    // The routed list pages 50 rows at a time ("Rows per page 50/100/200/500/All") — a worker on
+    // page 2 would look "not found". Switch the page-size select to All before searching.
+    if (p.showAll) {
+      const sel = await page.evaluate(() => {
+        const s = [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.text.trim() === 'All'));
+        if (!s) return null; if (!s.id) s.id = 'rt_rows_per_page'; return '#' + s.id;
+      });
+      if (sel) {
+        await page.selectOption(sel, { label: 'All' }).catch(() => {});
+        await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
+        await page.waitForTimeout(1500);
+      }
+    }
+    const listed = await page.locator(p.link).count();
     tried.push(`${p.portal}:${listed}`);
     if (!listed) continue;
-    const rowid = await page.evaluate((c) => {
+    const rowid = await page.evaluate(({ c, link, rx }) => {
+      const re = new RegExp(rx);
       for (const tr of document.querySelectorAll('tr')) {
         if ((tr.innerText || '').includes(c)) {
-          const a = tr.querySelector('a[href*="Employee.aspx?RowId="]');
-          if (a) { const m = /RowId=([^&"'\s]+)/.exec(a.getAttribute('href')); if (m) return m[1]; }
+          const a = tr.querySelector(link);
+          if (a) { const m = re.exec(a.getAttribute('href')); if (m) return m[1]; }
         }
       }
       return null;
-    }, String(card));
+    }, { c: String(card), link: p.link, rx: p.rx.source });
     // The list DID render, so a miss here is a real answer about this worker, not a dead portal.
     return rowid ? { rowid, editUrl: p.edit + rowid, portal: p.portal } : null;
   }
-  throw new Error(`Neither EmployeeList.aspx nor ERP_EmployeeList.aspx rendered any employee rows (${tried.join(', ')}) — the portal did not answer. This is NOT "worker not found"; retry rather than concluding anything about this worker.`);
+  throw new Error(`None of /Employees, EmployeeList.aspx, ERP_EmployeeList.aspx rendered any employee rows (${tried.join(', ')}) — the portal did not answer. This is NOT "worker not found"; retry rather than concluding anything about this worker.`);
 }
 
 // Back-compatible shim: the RowId alone, for callers that build their own URL.

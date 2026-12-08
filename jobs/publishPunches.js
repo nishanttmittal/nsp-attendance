@@ -32,9 +32,26 @@ async function pullInOut(page, from, to) {
   const dl = await downloadMonthly(page, from, to, 'inout');
   const tmp = require('path').join(require('os').tmpdir(), `punches_${Date.now()}.xls`);
   await dl.saveAs(tmp);
-  const rows = XLSX.utils.sheet_to_json(XLSX.readFile(tmp).Sheets['Sheet1'], { header: 1, blankrows: false }).slice(1);
+  const wb = XLSX.readFile(tmp);
   require('fs').unlinkSync(tmp);
   const byCode = {};
+  // 2026-12-08: the routed portal's file is .xlsx, sheet "Report", 2 title rows, then a header
+  // "Emp Code | Card No | Name | Department | Date (dd/mm/yyyy) | Shift | In | Out | ...". Read by header names.
+  if (!wb.Sheets['Sheet1']) {
+    const all = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false });
+    const h = all.findIndex((r) => r && r.some((c) => String(c).trim() === 'Emp Code') && r.some((c) => String(c).trim() === 'In'));
+    if (h < 0) throw new Error('in-out file: header row "Emp Code ... In" not found — portal layout changed again');
+    const col = (n) => all[h].findIndex((c) => String(c).trim() === n);
+    const cCode = col('Emp Code'), cDate = col('Date'), cIn = col('In'), cOut = col('Out');
+    if ([cCode, cDate, cIn, cOut].some((x) => x < 0)) throw new Error('in-out file: missing Emp Code/Date/In/Out column');
+    for (const r of all.slice(h + 1)) {
+      const code = String(r[cCode] ?? '').trim(); if (!/^\d+$/.test(code)) continue;
+      const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(r[cDate] ?? '').trim()); if (!m) continue;
+      (byCode[code] = byCode[code] || {})[m[1].padStart(2, '0')] = { i: clean(r[cIn] ?? ''), o: clean(r[cOut] ?? '') };
+    }
+    return byCode;
+  }
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets['Sheet1'], { header: 1, blankrows: false }).slice(1);
   for (const r of rows) {
     const code = String(r[0]).trim(); if (!code) continue;
     const dd = String(r[1]).trim().slice(0, 2);              // day-of-month
