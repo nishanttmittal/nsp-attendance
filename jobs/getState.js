@@ -9,7 +9,7 @@ const MEAL_EXCLUDE_DEPT = 'WELDING'; // welders excluded from the food headcount
 async function gotoDual(page, oldUrl, v26Url) {
   await page.goto(oldUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
   await page.waitForTimeout(700);
-  const notFound = /resource cannot be found|HTTP 404|Parser Error/i.test(await page.title().catch(() => '') + ' ' + await page.evaluate(() => document.body ? document.body.innerText.slice(0, 80) : '').catch(() => ''));
+  const notFound = /resource cannot be found|HTTP 404|Parser Error|Not yet available|has not been moved to the new version/i.test(await page.title().catch(() => '') + ' ' + await page.evaluate(() => document.body ? document.body.innerText.slice(0, 80) : '').catch(() => ''));
   if (notFound) { await page.goto(v26Url, { waitUntil: 'domcontentloaded' }).catch(() => {}); await page.waitForTimeout(800); }
   await page.waitForTimeout(600);
 }
@@ -47,11 +47,17 @@ async function dashboardCounts(page) {
   });
 }
 
-// Portal date is US MM/DD/YYYY -> normalise to YYYY-MM-DD (null if unparseable).
+// Portal date: OLD portal showed US MM/DD/YYYY; the NEW portal (seen 07-12-2026) shows DD/MM/YYYY.
+// Unambiguous dates are read as they are; ambiguous ones take whichever reading is today (IST), else DD/MM.
 function normalizeUsDate(raw) {
   const m = String(raw || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (!m) return null;
-  return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  const a = m[1].padStart(2, '0'), b = m[2].padStart(2, '0');
+  const dmy = `${m[3]}-${b}-${a}`, mdy = `${m[3]}-${a}-${b}`;
+  if (+m[1] > 12) return dmy;
+  if (+m[2] > 12) return mdy;
+  const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  return mdy === today ? mdy : dmy;
 }
 
 // code -> { name, dept } from the employee master (DailyPresentEmployee lacks Department)
