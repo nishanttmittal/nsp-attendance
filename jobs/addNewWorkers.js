@@ -116,6 +116,43 @@ const BATCHES = {
   '2026-10-16': [
     { code: '00000142', name: 'tophik loading', dept: 'LOADING', gender: 'Male', shift: 'LOD', type: 'daily', wage: 700, stdHours: 10, joinDate: '2026-10-15' },
   ],
+  // Owner 2026-11-05 20:23 (exact): "144-arun kumar loading-loading unloading-700-male , 143-chanda
+  // fitting-female-8500-fitting-". 144 = first real days 03-11 + 04-11 (09:10-19:31). 143 is NOT here:
+  // card 143 was dharamraj thakur welder naveen (Jun/Jul locked) — the machine re-issued the number to
+  // chanda on 23-10, so writing her over it needs an owner decision first.
+  '2026-11-05': [
+    { code: '00000144', name: 'arun kumar loading', dept: 'LOADING', gender: 'Male', shift: 'LOD', type: 'daily', wage: 700, stdHours: 10, joinDate: '2026-11-03' },
+  ],
+  // Owner 2026-11-22 15:19 (exact): "arun poddar-149-guard-18000 present from monday same time as satish ji".
+  // Same terms as satish guard 00000061: shift 12H, dept DEMO (portal has no GUARD dept). joinDate = Monday
+  // 23-11 per owner — his 19-11/20-11 punches are enrolment/trial, not paid days. Gender Male = assumption (flagged).
+  // 147 lokesh jain press + 148 manju devi fitting were named the same message WITHOUT salary -> written by
+  // hand (name/dept/shift/join only, no rate); add them here once the owner gives the rate.
+  '2026-11-22': [
+    { code: '00000149', name: 'arun poddar guard', dept: 'DEMO', gender: 'Male', shift: '12H', type: 'monthly', amount: 18000, joinDate: '2026-11-23' },
+    // Rates given by owner 2026-11-22 15:53 (exact): "manju devi-8500, lokesh-16000".
+    { code: '00000147', name: 'lokesh jain press', dept: 'PRESS', gender: 'Male', shift: 'GEN', type: 'monthly', amount: 16000, joinDate: '2026-11-14' },
+    { code: '00000148', name: 'manju devi fitting', dept: 'FITTING', gender: 'Female', shift: 'GEN', type: 'monthly', amount: 8500, joinDate: '2026-11-18' },
+    // Owner 2026-11-22 16:00 "146-dharamveer jitender welder-welder"; rate 16:22 (exact): "he is welder and his salary keep 17000".
+    { code: '00000146', name: 'dharamveer jitender welder', dept: 'WELDING', gender: 'Male', shift: 'GEN', type: 'monthly', amount: 17000, joinDate: '2026-11-15' },
+  ],
+  // Owner 2026-11-24 20:57 (exact): "alok kumar fitting-10500-male". Sonu 22-11 19:34: "150 no par Alok Kumar fitting me".
+  // Enrolled 22-11 19:34, first working day 23-11 (08:59-19:34) -> joinDate 23-11 (Claude's reading; owner gave no date).
+  '2026-11-24': [
+    { code: '00000150', name: 'alok kumar fitting', dept: 'FITTING', gender: 'Male', shift: 'GEN', type: 'monthly', amount: 10500, joinDate: '2026-11-23' },
+  ],
+  // Owner 2026-12-08 20:09 (exact): "155-meen kumari fitting- fitting- female-8500-gen , 154-rinku fitting-fitting-male-10500,
+  // 151-ajad ansari pipe bending-pipe bending-15000-male-gen, 152-rakib-16000-gen-pipe bending same as ahjaj depart ,
+  // 150- alok kumar fitting-fitting-10500-fitting". 150 already done 24-11 (same terms) -> not repeated.
+  // "pipe bending" = Ahjaj's dept FRAME (00000048 Ahjaj frame); no PIPE BENDING dept exists. 152 gender not given -> Male (assumption).
+  // joinDate = first real work day in att_punches (synced only to 03-12): 151/152/154 = 29-11, 155 = 30-11.
+  // 155 is a separate record from old card 114 "meen kumari" (left 13-09, Aug/Sep locked) - 114 untouched.
+  '2026-12-08': [
+    { code: '00000151', name: 'ajad ansari pipe bending', dept: 'FRAME',   gender: 'Male',   shift: 'GEN', type: 'monthly', amount: 15000, joinDate: '2026-11-29' },
+    { code: '00000152', name: 'rakib pipe bending',       dept: 'FRAME',   gender: 'Male',   shift: 'GEN', type: 'monthly', amount: 16000, joinDate: '2026-11-29' },
+    { code: '00000154', name: 'rinku fitting',            dept: 'FITTING', gender: 'Male',   shift: 'GEN', type: 'monthly', amount: 10500, joinDate: '2026-11-27' }, // owner 20:15 "rinku-27-11" (first punch 29-11)
+    { code: '00000155', name: 'meen kumari fitting',      dept: 'FITTING', gender: 'Female', shift: 'GEN', type: 'monthly', amount: 8500,  joinDate: '2026-11-30' },
+  ],
 };
 
 const BATCH = process.env.BATCH || Object.keys(BATCHES).sort().pop();
